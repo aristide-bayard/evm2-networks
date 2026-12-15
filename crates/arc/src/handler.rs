@@ -99,6 +99,9 @@ fn first_frame_rejection(
     if envelope.value().is_zero() {
         return Ok(None);
     }
+    if caller.is_zero() {
+        return Ok(Some(ERR_ZERO_ADDRESS));
+    }
     Ok(match envelope.kind() {
         TxKind::Call(to) if to.is_zero() => Some(ERR_ZERO_ADDRESS),
         TxKind::Call(_) => None,

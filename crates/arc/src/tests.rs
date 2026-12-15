@@ -103,7 +103,8 @@ fn echo_caller() -> Vec<u8> {
 /// Chain state and transaction of one execution.
 struct Run {
     spec: ArcSpecId,
-    accounts: Vec<(Address, u64, Vec<u8>)>,
+    accounts: Vec<(Address, U256, Vec<u8>)>,
+    caller: Address,
     storage: Vec<(Address, U256, U256)>,
     blocklist: Vec<Address>,
     to: TxKind,
@@ -115,7 +116,8 @@ impl Run {
     fn new(to: Address) -> Self {
         Self {
             spec: ArcHardfork::LATEST.into(),
-            accounts: vec![(CALLER, BALANCE, Vec::new())],
+            accounts: vec![(CALLER, U256::from(BALANCE), Vec::new())],
+            caller: CALLER,
             storage: Vec::new(),
             blocklist: Vec::new(),
             to: TxKind::Call(to),
@@ -125,7 +127,7 @@ impl Run {
     }
 
     fn account(mut self, address: Address, balance: u64, code: Vec<u8>) -> Self {
-        self.accounts.push((address, balance, code));
+        self.accounts.push((address, U256::from(balance), code));
         self
     }
 
@@ -137,7 +139,7 @@ impl Run {
             db.insert_account_info(&address, AccountInfo::default().with_nonce(1).with_code(code));
         }
         for (address, balance, code) in &self.accounts {
-            let mut info = AccountInfo::default().with_balance(U256::from(*balance));
+            let mut info = AccountInfo::default().with_balance(*balance);
             if !code.is_empty() {
                 info = info.with_code(Bytecode::new_raw(code.clone().into()));
             }
@@ -178,7 +180,7 @@ impl Run {
             input: self.input.clone().into(),
             ..Default::default()
         });
-        let result = evm.transact(&Recovered::new_unchecked(tx, CALLER)).map(|tx| tx.commit());
+        let result = evm.transact(&Recovered::new_unchecked(tx, self.caller)).map(|tx| tx.commit());
         let balances = [CALLER, CONTRACT, OTHER, BENEFICIARY]
             .iter()
             .map(|address| {
@@ -218,6 +220,8 @@ fn spec_follows_chain_schedules() {
     );
     assert_eq!(spec(ARC_TESTNET_CHAIN_ID, 11_172_018, 0), ArcSpecId::new(None, SpecId::PRAGUE));
     assert_eq!(spec(ARC_TESTNET_CHAIN_ID, 11_172_019, 0), arc(ArcHardfork::Zero3, SpecId::PRAGUE));
+    let transition = spec(ARC_TESTNET_CHAIN_ID, 30_000_000, 1_779_890_400);
+    assert_eq!(transition.to_string().parse(), Ok(transition));
     assert_eq!(
         spec(ARC_TESTNET_CHAIN_ID, 30_000_000, 1_779_890_400),
         arc(ArcHardfork::Zero4, SpecId::OSAKA)
@@ -306,6 +310,21 @@ fn first_frame_value_to_zero_address_is_rejected() {
 }
 
 #[test]
+fn zero_sender_cannot_move_value() {
+    let mut run = Run::new(OTHER).account(Address::ZERO, BALANCE, Vec::new());
+    run.caller = Address::ZERO;
+    run.value = 123;
+    let (result, balances) = run.exec();
+    assert_eq!(
+        result.unwrap_err().external_ref(),
+        Some(&ArcTxError::RejectedTransfer(ERR_ZERO_ADDRESS))
+    );
+    assert_eq!(balances[2], U256::ZERO);
+    run.value = 0;
+    assert!(run.exec().0.unwrap().status);
+}
+
+#[test]
 fn value_call_to_blocklisted_address_reverts_before_running() {
     let mut run = Run::new(CONTRACT).account(CONTRACT, 100, send(OTHER, 7));
     run.blocklist = vec![OTHER];
@@ -328,6 +347,22 @@ fn value_call_to_zero_address_reverts() {
     let run = Run::new(CONTRACT).account(CONTRACT, 100, send(Address::ZERO, 7));
     let result = run.exec().0.unwrap();
     assert_eq!(call_result(&result.output), (false, revert_reason(ERR_ZERO_ADDRESS)));
+}
+
+#[test]
+fn native_transfer_overflow_reverts_without_debiting() {
+    let mut run = Run::new(NATIVE_FIAT_TOKEN_ADDRESS)
+        .account(NATIVE_FIAT_TOKEN_ADDRESS, 0, proxy(op::CALL, NATIVE_COIN_AUTHORITY_ADDRESS))
+        .account(CONTRACT, 100, Vec::new());
+    run.accounts.push((OTHER, U256::MAX, Vec::new()));
+    run.input =
+        INativeCoinAuthority::transferCall { from: CONTRACT, to: OTHER, amount: U256::from(1) }
+            .abi_encode();
+    let (result, balances) = run.exec();
+    let result = result.unwrap();
+    assert_eq!(call_result(&result.output), (false, revert_reason("Arithmetic overflow")));
+    assert!(result.logs.is_empty());
+    assert_eq!(balances[1..3], [U256::from(100), U256::MAX]);
 }
 
 #[test]
@@ -452,6 +487,17 @@ fn call_from_calls_as_the_transaction_sender() {
     let returned = ICallFrom::callFromCall::abi_decode_returns(&output).unwrap();
     assert!(returned.success);
     assert_eq!(returned.returnData, Bytes::from(CALLER.into_word().to_vec()));
+
+    // The synthetic child runs the stub rather than dispatching CallFrom a second time.
+    run.input =
+        ICallFrom::callFromCall { sender: CALLER, target: CALL_FROM_ADDRESS, data: Bytes::new() }
+            .abi_encode();
+    let result = run.exec().0.unwrap();
+    let (success, output) = call_result(&result.output);
+    assert!(success);
+    let returned = ICallFrom::callFromCall::abi_decode_returns(&output).unwrap();
+    assert!(!returned.success);
+    assert!(returned.returnData.is_empty());
 
     // Other callers are rejected, and before Zero7 the address runs its `0xef` code.
     let mut run = Run::new(CONTRACT).account(CONTRACT, 0, proxy(op::CALL, CALL_FROM_ADDRESS));

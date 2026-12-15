@@ -74,7 +74,7 @@ impl FromStr for ArcHardfork {
 }
 
 /// evm2 spec id of Arc: the active Arc hardfork and the Ethereum specification it runs on.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ArcSpecId {
     hardfork: Option<ArcHardfork>,
     eth: SpecId,
@@ -126,6 +126,7 @@ impl From<ArcSpecId> for SpecId {
 impl fmt::Display for ArcSpecId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.hardfork {
+            Some(ArcHardfork::Zero4) if self.eth == SpecId::OSAKA => f.write_str("Zero4Osaka"),
             Some(hardfork) => write!(f, "{hardfork}"),
             None => write!(f, "{:?}", self.eth),
         }
@@ -136,6 +137,9 @@ impl FromStr for ArcSpecId {
     type Err = UnknownArcHardfork;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.eq_ignore_ascii_case("Zero4Osaka") {
+            return Ok(Self::new(Some(ArcHardfork::Zero4), SpecId::OSAKA));
+        }
         s.parse::<ArcHardfork>().map(Into::into)
     }
 }

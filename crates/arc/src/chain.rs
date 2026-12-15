@@ -52,6 +52,11 @@ pub const fn is_arc_chain(chain_id: u64) -> bool {
     matches!(chain_id, ARC_MAINNET_CHAIN_ID | ARC_TESTNET_CHAIN_ID)
 }
 
+/// Code installed at Arc precompile accounts in standalone genesis configurations.
+pub const fn arc_precompile_stub(chain_id: u64) -> &'static [u8] {
+    if chain_id == ARC_TESTNET_CHAIN_ID { &[0x01] } else { &[0xef] }
+}
+
 /// Fork activation condition; a block activation also records its block's timestamp.
 #[derive(Clone, Copy, Debug)]
 enum Activation {

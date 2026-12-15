@@ -44,7 +44,9 @@ pub(super) fn run(
     gas: &mut GasTracker,
 ) -> PrecompileResult {
     // arc-node only intercepts calls targeting the precompile; delegated ones run its `0xef` code.
-    if matches!(message.kind, MessageKind::DelegateCall | MessageKind::CallCode) {
+    if message.ext.subcall
+        || matches!(message.kind, MessageKind::DelegateCall | MessageKind::CallCode)
+    {
         gas.spend_all();
         return Err(PrecompileHalt::Other("undefined opcode 0xef".into()).into());
     }
@@ -93,7 +95,7 @@ pub(super) fn run(
         code_address: call.target,
         caller_is_static: false,
         salt: B256::ZERO,
-        ext: (),
+        ext: crate::config::ArcMessageExt { subcall: true },
         _non_exhaustive: (),
     };
     // Charges the target access like `CALL` and forwards all but one 64th of the gas left.

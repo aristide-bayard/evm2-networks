@@ -33,10 +33,12 @@ gas token, exposed as an ERC-20 at `0x3600…0000` whose balances live in native
 
 ## Not covered
 
-- The first frame of a transaction: arc-node reverts a transaction sending value to the zero
+- The first frame of a transaction: arc-node reverts a transaction sending value from or to the zero
   address, or creating a contract with value at a blocklisted address. evm2's standard handlers
   have no hook before the first frame, so these transactions fail validation with
   [`ArcTxError::RejectedTransfer`] instead.
+- Transfer checks precede inspector hooks. Inspectors that rewrite a caller or create address
+  can change the transfer after it was checked.
 - Block execution: the `SystemAccounting` writes, the base fee computation, the beneficiary
   blocklist check and the EIP-2935 history writes run in arc-node's block executor.
 - Before Zero8, arc-node runs out of gas in `SELFDESTRUCT` when its beneficiary is outside the access

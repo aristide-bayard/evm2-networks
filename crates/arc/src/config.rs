@@ -15,12 +15,18 @@ impl EvmTypesHost for ArcEvmTypes {
     type SpecId = ArcSpecId;
     type Tx = TxEnvelope;
     type EvmExt = ();
-    type MessageExt = ();
+    type MessageExt = ArcMessageExt;
     type MessageResultExt = ();
     type TxEnvExt = ();
     type TxResultExt = ();
     type BlockEnvExt = ();
     type Host<'a> = Evm<'a, Self>;
+}
+
+/// Arc frame metadata. Only the direct child of `CallFrom` bypasses subcall dispatch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArcMessageExt {
+    pub(crate) subcall: bool,
 }
 
 /// Arc EVM instance.

@@ -182,7 +182,7 @@ fn call_inner(mut stack: StackMut<'_>, gas: &mut Gas, state: State<'_, '_, '_>) 
         code_address,
         caller_is_static: state.is_static(),
         salt: B256::ZERO,
-        ext: (),
+        ext: Default::default(),
         _non_exhaustive: (),
     };
 
@@ -303,7 +303,7 @@ fn create_inner(
         code_address: destination,
         caller_is_static: false,
         salt,
-        ext: (),
+        ext: Default::default(),
         _non_exhaustive: (),
     };
     let mut result = execute_child(state, &mut message)?;

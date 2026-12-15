@@ -371,6 +371,9 @@ fn transfer(
     if recipient.is_destructed {
         return Err(revert(crate::transfer::ERR_SELFDESTRUCTED_BALANCE_INCREASED));
     }
+    if from != to && recipient.balance.checked_add(amount).is_none() {
+        return Err(revert(ERR_OVERFLOW));
+    }
     charge_empty_credit(gas, &recipient, amount)?;
     if !evm.state_mut().transfer(&from, &to, &amount)? {
         return Err(revert(ERR_INSUFFICIENT_FUNDS));
